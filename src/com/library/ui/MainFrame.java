@@ -6,6 +6,9 @@ import com.library.service.Library;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 
@@ -16,7 +19,7 @@ public class MainFrame extends JFrame {
     private JTextField authorField = new JTextField();
     private JTextField yearField = new JTextField();
     private JComboBox<String> genreBox = new JComboBox<>(
-            new String[]{"Fiction", "Non-Fiction", "Sci-Fi", "Romance", "History"});
+            new String[]{"Fiction", "Non-Fiction", "Sci-Fi", "Romance", "History", "Fantasy", "Thriller", "Horror"});
     private JTextField searchField = new JTextField(20);
 
     private JButton searchButton = new JButton("Search");
@@ -44,6 +47,115 @@ public class MainFrame extends JFrame {
         add(createButtonPanel(), BorderLayout.SOUTH);
 
         refreshTable();
+        addListeners();
+    }
+
+    private void addListeners() {
+        addButton.addActionListener(e -> addBook());
+        editButton.addActionListener(e -> editBook());
+        deleteButton.addActionListener(e -> deleteItem());
+
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting() && table.getSelectedRow() != -1) {
+                fillForm();
+            }
+        });
+
+        table.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && table.getSelectedRow() != -1) {
+                    int id = (int) tableModel.getValueAt(table.getSelectedRow(), 0);
+                    LibraryItem item = library.findById(id);
+                    JOptionPane.showMessageDialog(MainFrame.this, item.getDetails());
+                }
+            }
+        });
+    }
+
+    private Book readForm(int id) {
+        int year = Integer.parseInt(yearField.getText().trim());
+        String genre = (String) genreBox.getSelectedItem();
+        return new Book(id, titleField.getText(), authorField.getText(), year, genre);
+    }
+
+    private void addBook() {
+        try {
+            library.add(readForm(library.getNextId()));
+            refreshTable();
+            clearForm();
+        } catch (NumberFormatException ex) {
+            showMessage("Year must be a whole number.");
+        } catch (IllegalArgumentException ex) {
+            showMessage(ex.getMessage());
+        }
+    }
+
+    private void editBook() {
+        int row = table.getSelectedRow();
+        if (row == -1) {
+            showMessage("Please select a book to edit.");
+            return;
+        }
+
+        int id = (int) tableModel.getValueAt(row, 0);
+        if (!(library.findById(id) instanceof Book)) {
+            showMessage("Only books can be edited with this form.");
+            return;
+        }
+
+        try {
+            library.update(readForm(id));
+            refreshTable();
+            clearForm();
+        } catch (NumberFormatException ex) {
+            showMessage("Year must be a whole number.");
+        } catch (IllegalArgumentException ex) {
+            showMessage(ex.getMessage());
+        }
+    }
+
+    private void deleteItem() {
+        int row = table.getSelectedRow();
+        if (row == -1) {
+            showMessage("Please select an item to delete.");
+            return;
+        }
+
+        int answer = JOptionPane.showConfirmDialog(this, "Delete this item?",
+                "Confirm Delete", JOptionPane.YES_NO_OPTION);
+        if (answer == JOptionPane.YES_OPTION) {
+            int id = (int) tableModel.getValueAt(row, 0);
+            library.remove(id);
+            refreshTable();
+            clearForm();
+        }
+    }
+
+    private void fillForm() {
+        int id = (int) tableModel.getValueAt(table.getSelectedRow(), 0);
+        LibraryItem item = library.findById(id);
+
+        titleField.setText(item.getTitle());
+        yearField.setText(String.valueOf(item.getYear()));
+        authorField.setText("");
+
+        if (item instanceof Book) {
+            Book book = (Book) item;
+            authorField.setText(book.getAuthor());
+            genreBox.setSelectedItem(book.getGenre());
+        }
+    }
+
+    private void clearForm() {
+        titleField.setText("");
+        authorField.setText("");
+        yearField.setText("");
+        genreBox.setSelectedIndex(0);
+    }
+
+    private void showMessage(String message) {
+        JOptionPane.showMessageDialog(this, message);
     }
 
     private JPanel createTopPanel() {
@@ -75,7 +187,7 @@ public class MainFrame extends JFrame {
         tableModel = new DefaultTableModel(columns, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
-                return false; // users edit through the form, not the table
+                return false;
             }
         };
 
@@ -95,9 +207,13 @@ public class MainFrame extends JFrame {
     }
 
     public void refreshTable() {
-        tableModel.setRowCount(0); // clear old rows
+        refreshTable(library.getAll());
+    }
 
-        for (LibraryItem item : library.getAll()) {
+    public void refreshTable(ArrayList<LibraryItem> items) {
+        tableModel.setRowCount(0);
+
+        for (LibraryItem item : items) {
             String author = "-";
             String genre = "-";
             String status = "-";
