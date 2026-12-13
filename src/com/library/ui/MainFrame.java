@@ -1,6 +1,7 @@
 package com.library.ui;
 
 import com.library.model.Book;
+import com.library.model.Borrowable;
 import com.library.model.LibraryItem;
 import com.library.model.Magazine;
 import com.library.service.Library;
@@ -32,6 +33,7 @@ public class MainFrame extends JFrame {
     private JButton deleteButton = new JButton("Delete");
     private JButton borrowButton = new JButton("Borrow");
     private JButton returnButton = new JButton("Return");
+    private JButton clearFormButton = new JButton("Clear Form");
 
     private DefaultTableModel tableModel;
     private JTable table;
@@ -55,7 +57,7 @@ public class MainFrame extends JFrame {
     }
 
     private boolean isMagazineSelected() {
-        return typeBox.getSelectedItem().equals("Magazine");
+        return "Magazine".equals(typeBox.getSelectedItem());
     }
 
     private void updateFields() {
@@ -69,10 +71,11 @@ public class MainFrame extends JFrame {
         addButton.addActionListener(e -> addBook());
         editButton.addActionListener(e -> editBook());
         deleteButton.addActionListener(e -> deleteItem());
-        borrowButton.addActionListener(e -> borrowBook());
-        returnButton.addActionListener(e -> returnBook());
+        borrowButton.addActionListener(e -> borrowItem());
+        returnButton.addActionListener(e -> returnItem());
+        clearFormButton.addActionListener(e -> clearForm());
 
-        searchButton.addActionListener(e -> refreshTable(library.search(searchField.getText())));
+        searchButton.addActionListener(e -> refreshTable());
         clearButton.addActionListener(e -> {
             searchField.setText("");
             refreshTable();
@@ -90,18 +93,32 @@ public class MainFrame extends JFrame {
                 if (e.getClickCount() == 2 && table.getSelectedRow() != -1) {
                     int id = (int) tableModel.getValueAt(table.getSelectedRow(), 0);
                     LibraryItem item = library.findById(id);
-                    JOptionPane.showMessageDialog(MainFrame.this, item.getDetails());
+                    if (item != null) {
+                        JOptionPane.showMessageDialog(MainFrame.this, item.getDetails());
+                    }
                 }
             }
         });
     }
 
     private LibraryItem readForm(int id) {
-        int year = Integer.parseInt(yearField.getText().trim());
+        int year;
+        try {
+            year = Integer.parseInt(yearField.getText().trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Year must be a valid whole number.");
+        }
+
         if (isMagazineSelected()) {
-            int issue = Integer.parseInt(issueField.getText().trim());
+            int issue;
+            try {
+                issue = Integer.parseInt(issueField.getText().trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Issue number must be a valid whole number.");
+            }
             return new Magazine(id, titleField.getText(), year, issue);
         }
+
         String genre = (String) genreBox.getSelectedItem();
         return new Book(id, titleField.getText(), authorField.getText(), year, genre);
     }
@@ -109,10 +126,9 @@ public class MainFrame extends JFrame {
     private void addBook() {
         try {
             library.add(readForm(library.getNextId()));
+            searchField.setText("");
             refreshTable();
             clearForm();
-        } catch (NumberFormatException ex) {
-            showMessage("Year and issue number must be whole numbers.");
         } catch (IllegalArgumentException ex) {
             showMessage(ex.getMessage());
         }
@@ -126,7 +142,14 @@ public class MainFrame extends JFrame {
         }
 
         int id = (int) tableModel.getValueAt(row, 0);
-        boolean rowIsMagazine = library.findById(id) instanceof Magazine;
+        LibraryItem existing = library.findById(id);
+        if (existing == null) {
+            showMessage("Selected item could not be found.");
+            refreshTable();
+            return;
+        }
+
+        boolean rowIsMagazine = existing instanceof Magazine;
         if (rowIsMagazine != isMagazineSelected()) {
             showMessage("You cannot change the type of an item.");
             return;
@@ -136,8 +159,6 @@ public class MainFrame extends JFrame {
             library.update(readForm(id));
             refreshTable();
             clearForm();
-        } catch (NumberFormatException ex) {
-            showMessage("Year and issue number must be whole numbers.");
         } catch (IllegalArgumentException ex) {
             showMessage(ex.getMessage());
         }
@@ -160,29 +181,29 @@ public class MainFrame extends JFrame {
         }
     }
 
-    private Book getSelectedBook() {
+    private Borrowable getSelectedBorrowable() {
         int row = table.getSelectedRow();
         if (row == -1) {
-            showMessage("Please select a book first.");
+            showMessage("Please select an item first.");
             return null;
         }
 
         int id = (int) tableModel.getValueAt(row, 0);
         LibraryItem item = library.findById(id);
-        if (!(item instanceof Book)) {
-            showMessage("Magazines cannot be borrowed or returned.");
+        if (!(item instanceof Borrowable)) {
+            showMessage("This item cannot be borrowed or returned.");
             return null;
         }
-        return (Book) item;
+        return (Borrowable) item;
     }
 
-    private void borrowBook() {
-        Book book = getSelectedBook();
-        if (book == null) {
+    private void borrowItem() {
+        Borrowable borrowable = getSelectedBorrowable();
+        if (borrowable == null) {
             return;
         }
-        if (book.isBorrowed()) {
-            showMessage("This book is already borrowed.");
+        if (borrowable.isBorrowed()) {
+            showMessage("This item is already borrowed.");
             return;
         }
 
@@ -192,29 +213,32 @@ public class MainFrame extends JFrame {
         }
 
         try {
-            book.borrow(name);
+            borrowable.borrow(name);
             refreshTable();
         } catch (IllegalArgumentException ex) {
             showMessage(ex.getMessage());
         }
     }
 
-    private void returnBook() {
-        Book book = getSelectedBook();
-        if (book == null) {
+    private void returnItem() {
+        Borrowable borrowable = getSelectedBorrowable();
+        if (borrowable == null) {
             return;
         }
-        if (!book.isBorrowed()) {
-            showMessage("This book is not borrowed.");
+        if (!borrowable.isBorrowed()) {
+            showMessage("This item is not borrowed.");
             return;
         }
-        book.returnItem();
+        borrowable.returnItem();
         refreshTable();
     }
 
     private void fillForm() {
         int id = (int) tableModel.getValueAt(table.getSelectedRow(), 0);
         LibraryItem item = library.findById(id);
+        if (item == null) {
+            return;
+        }
 
         titleField.setText(item.getTitle());
         yearField.setText(String.valueOf(item.getYear()));
@@ -229,17 +253,24 @@ public class MainFrame extends JFrame {
         } else if (item instanceof Book) {
             Book book = (Book) item;
             authorField.setText(book.getAuthor());
-            genreBox.setSelectedItem(book.getGenre());
+            String genre = book.getGenre();
+            DefaultComboBoxModel<String> model = (DefaultComboBoxModel<String>) genreBox.getModel();
+            if (model.getIndexOf(genre) == -1) {
+                model.addElement(genre);
+            }
+            genreBox.setSelectedItem(genre);
         }
     }
 
     private void clearForm() {
+        table.clearSelection();
         typeBox.setSelectedIndex(0);
         issueField.setText("");
         titleField.setText("");
         authorField.setText("");
         yearField.setText("");
         genreBox.setSelectedIndex(0);
+        updateFields();
     }
 
     private void showMessage(String message) {
@@ -267,7 +298,8 @@ public class MainFrame extends JFrame {
         searchPanel.add(searchButton);
         searchPanel.add(clearButton);
 
-        JPanel topPanel = new JPanel(new BorderLayout());
+        JPanel topPanel = new JPanel(new BorderLayout(0, 5));
+        topPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 5, 10));
         topPanel.add(formPanel, BorderLayout.CENTER);
         topPanel.add(searchPanel, BorderLayout.SOUTH);
         return topPanel;
@@ -290,16 +322,18 @@ public class MainFrame extends JFrame {
 
     private JPanel createButtonPanel() {
         JPanel buttonPanel = new JPanel(new FlowLayout());
+        buttonPanel.setBorder(BorderFactory.createEmptyBorder(5, 10, 10, 10));
         buttonPanel.add(addButton);
         buttonPanel.add(editButton);
         buttonPanel.add(deleteButton);
         buttonPanel.add(borrowButton);
         buttonPanel.add(returnButton);
+        buttonPanel.add(clearFormButton);
         return buttonPanel;
     }
 
     public void refreshTable() {
-        refreshTable(library.getAll());
+        refreshTable(library.search(searchField.getText()));
     }
 
     public void refreshTable(ArrayList<LibraryItem> items) {
@@ -314,14 +348,21 @@ public class MainFrame extends JFrame {
                 Book book = (Book) item;
                 author = book.getAuthor();
                 genre = book.getGenre();
-                status = "Available";
-                if (book.isBorrowed()) {
-                    status = "Borrowed";
-                }
             } else if (item instanceof Magazine) {
                 Magazine magazine = (Magazine) item;
                 genre = "Issue #" + magazine.getIssueNumber();
                 status = "Reference";
+            }
+
+            if (item instanceof Borrowable) {
+                Borrowable borrowable = (Borrowable) item;
+                if (borrowable.isBorrowed()) {
+                    status = (item instanceof Book)
+                            ? "Borrowed by " + ((Book) item).getBorrowerName()
+                            : "Borrowed";
+                } else {
+                    status = "Available";
+                }
             }
 
             tableModel.addRow(new Object[]{

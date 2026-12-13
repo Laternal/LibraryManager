@@ -8,9 +8,13 @@ public class Library {
     private ArrayList<LibraryItem> items = new ArrayList<>();
 
     public void add(LibraryItem item) {
-        if (item != null) {
-            items.add(item);
+        if (item == null) {
+            return;
         }
+        if (findById(item.getId()) != null) {
+            throw new IllegalArgumentException("An item with ID " + item.getId() + " already exists.");
+        }
+        items.add(item);
     }
 
     public LibraryItem findById(int id) {
@@ -33,6 +37,9 @@ public class Library {
     }
 
     public boolean update(LibraryItem updatedItem) {
+        if (updatedItem == null) {
+            return false;
+        }
         for (int i = 0; i < items.size(); i++) {
             LibraryItem oldItem = items.get(i);
             if (oldItem.getId() == updatedItem.getId()) {
